@@ -4,7 +4,10 @@ Skin Tailing lets you assign a local PNG skin to another player in Horizon Minec
 
 ## Install and configure
 
-1. Build the experimental `.hnmod` source bundle with `python3 tools/build.py package`. For **Horizon Offline Launcher 1.4.4**, extract the bundle into a separate directory and run `horizon-launcher native-build /path/to/extracted-bundle --instance NAME --trust-native-code` against a test instance based on `280c0ed`. For **Horizon Free**, use the separate test-client build described in [Building](#building). Its newer mod loader does not import `.hnmod` files. For **Horizon Android v1.0.1** see [Android ARM64](#android-arm64).
+1. Get the `.hnmod` source bundle from the [releases](https://github.com/Aretass0/Skin-Tailing/releases/tag/v0.1.0-alpha.2) or build it with `python3 tools/build.py package`. For **Horizon Offline Launcher 1.4.4**, install it on a test instance based on `280c0ed`:
+   - from GitHub: Mods → Add from GitHub, or `horizon-launcher mods add-github https://github.com/Aretass0/Skin-Tailing/releases/tag/v0.1.0-alpha.2 --instance NAME --trust-native-code`, then `horizon-launcher native-build --instance NAME --trust-native-code`. Use the tag URL: the plain repository URL currently resolves to the default branch because GitHub's latest-release lookup skips pre-releases.
+   - from a local `.hnmod`: extract it into a directory and run `horizon-launcher native-build /path/to/extracted-bundle --instance NAME --trust-native-code`.
+   For **Horizon Free**, use the separate test-client build described in [Building](#building). Its newer mod loader does not import `.hnmod` files. For **Horizon Android v1.0.1** see [Android ARM64](#android-arm64).
 2. Create `config/skin_tailing/skins/` inside the isolated game instance directory, next to its `options.txt`.
 3. Copy [the example](examples/skins.toml) to `config/skin_tailing/skins.toml` and place your own PNGs in `config/skin_tailing/skins/`.
 4. Assign skins by the player's UUID on that server or their exact profile name. A UUID match takes precedence. `model = "steve"` is the default. Choose `"alex"` for slim arms.

@@ -58,6 +58,17 @@ python3 tests/lan_smoke.py \
 
 The control tool and unmodified client must come from `280c0ed`. Pass `--unmodded-client` if they are in different directories. The script creates a fresh LAN world and synthetic PNGs in `.work/`, connects the guest over loopback and exits both clients afterward.
 
+## Install in Horizon Offline Launcher 1.4.4
+
+The launcher supports two paths for this mod, both checked against 1.4.4:
+
+- **GitHub release.** `horizon-launcher mods add-github https://github.com/Aretass0/Skin-Tailing/releases/tag/v0.1.0-alpha.2 --instance NAME --trust-native-code` (or Mods → Add from GitHub in the window) resolves that tag's release, downloads its `.hnmod` asset and compares the file with GitHub's SHA-256 digest. It installs `skin_tailing.hnmod` and `skin_tailing.origin.json` into `<instance>/horizon-native-mods/`; the origin records the repository, tag, commit and asset SHA-256. Because `v0.1.0-alpha.2` is a pre-release, a plain `https://github.com/Aretass0/Skin-Tailing` link does not use this release: GitHub's latest-release lookup skips pre-releases, so the launcher falls back to the default branch commit and packs the repository source into a `.hnmod` (a different SHA-256; that path installs too). Use the tag link for the release asset.
+- **Local `.hnmod`.** Extract the downloaded bundle (`horizon-native.json` at the root, `mixins/skin_tailing/`) and pass that folder to `horizon-launcher native-build /path/to/extracted-bundle --instance NAME --trust-native-code`. `native-build` also accepts a source folder containing `horizon-mixin.toml`, such as a checkout of this repository; the `.hnmod` archive file itself is not a FOLDER.
+
+`native-build` (also started from the Mods page) compiles the mods on Horizon `280c0ed` with the launcher's Rust 1.99.1 and `horizon-mixins` `5a64af9`, creates a new version `native-280c0ed-<key>` and pins only that instance to it. The base version, other instances and their worlds are not changed. On Linux the launcher's desktop build needs a C compiler, `pkg-config` and the ALSA and libudev development files (`sudo apt install build-essential pkg-config libasound2-dev libudev-dev`); without them it reports the missing files before downloading anything. The first build takes several minutes (about 5 minutes here after the Rust download).
+
+Verification with the launcher build: the `Skin Tailing Test` instance was created on `280c0ed`, installed from the release, built and pinned to `native-280c0ed-1ee633c36bef`. Its client started, created the fresh test world `SkinTailingTest`, opened LAN and passed the two-client `--sync` smoke test with that same binary. The existing `horizon` instance and its world were not modified.
+
 ## LAN synchronization requirements
 
 - Every client that should display others' skins needs `[sync] receive = true`; every client that should be seen needs `send = true`. The host also needs `relay = true`.
