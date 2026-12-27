@@ -1,0 +1,13 @@
+# Architecture
+
+`src/lib.rs` validates the TOML assignments, resolves them by UUID and profile name, and enforces limits on PNG input and decoded pixels. The worker caches each distinct file by its device, inode, change time and size. Multiple assignments share one decoded texture. A changed texture gets a new atlas identifier, so a replacement invalidates the old cached image without changing the identifiers of other textures. The disk reader opens each mod subdirectory and input relative to an open directory, rejects symlinks, requires regular files and never writes to the game instance.
+
+`src/horizon_280c0ed/` contains the only engine-specific code. The mixin runs at the start of `Game::entity_geometry`, after the regular HUD pass resolves `Game::update_remote_skins`. Horizon resolves the stock skin first. For configured players visible in the world, Skin Tailing maps entity IDs to the server's profile UUIDs, looks up a local assignment, and sets the model's texture and arm geometry. It reuses `Game::store_skin`, Horizon's existing atlas slot budget, and the engine's 3D skin layer builder. The adapter also saves the prior appearance for each overridden avatar. If the HUD was hidden and skipped its skin resolve, the adapter restores that appearance before applying a replacement or removing the override. Cape state, player profiles and server data never pass through this adapter.
+
+A worker thread reads and decodes away from the render thread. The client queues at most one reload request at a time, and a full queue does not block rendering. A steady frame uses the existing atlas entry. The adapter attempts an upload only when the entry is missing and delays retries if the atlas is full. The engine can evict unused entries through its normal slot policy. At most 64 decoded source textures are retained by the mod, each 16 KiB. The engine owns its additional atlas and model caches.
+
+`horizon-mixin.toml` and `horizon-native.json` pin the game revision and the tool. `tools/build.py` checks the package manifests and uses an explicit file list for distribution. The checkout used for staging and the build products are ignored locally. The source bundle carries just the mod code and license.
+
+## LAN follow-up
+
+The MVP is local. Future LAN sync can add a transport adapter for the integrated server's 26.3 mod-message API. The server should derive the owner from the sending connection, negotiate the mod protocol, and relay bounded RGBA and model data only to peers that opted in. The platform-independent image format and assignment policy can also be used with a future Android adapter or a newer Horizon transport. Compatibility depends on the target build's renderer and loader.

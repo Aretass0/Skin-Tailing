@@ -1,0 +1,17 @@
+/target/
+/.work/
+/dist/
+/.local/
+/config/
+*.hnmod
+*.jar
+*.apk
+*.log
+.env
+.env.*
+/saves/
+/screenshots/
+/logs/
+/options.txt
+/horizon-player.txt
+__pycache__/

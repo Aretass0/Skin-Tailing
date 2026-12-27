@@ -1,0 +1,25 @@
+[mod]
+id = "skin_tailing"
+version = "0.1.0-alpha.1"
+
+[compatibility]
+horizon_revision = "280c0ed1227262fda4972902acc7302334e3574d"
+
+[[module]]
+id = "core"
+file = "crates/horizon-client/src/game.rs"
+name = "skin_tailing_core"
+source = "src/lib.rs"
+
+[[module]]
+id = "renderer"
+file = "crates/horizon-client/src/game/remote.rs"
+name = "skin_tailing_renderer"
+source = "src/horizon_280c0ed/adapter.rs"
+
+[[injection]]
+id = "apply"
+target = "horizon_client::game::Game<'_>::entity_geometry"
+kind = "HEAD"
+helper = "src/horizon_280c0ed/apply.rs"
+bindings = [{ name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" }]

@@ -1,0 +1,185 @@
+// The client-side bridge for Horizon 280c0ed's player skin resolver and atlas.
+
+use crate::game::skin_tailing_core::{Loader, Model, Skins};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::time::{Duration, Instant};
+
+const RELOAD_INTERVAL: Duration = Duration::from_secs(1);
+const ATLAS_RETRY: Duration = Duration::from_millis(250);
+
+thread_local! {
+    static CLIENT: RefCell<Option<Client>> = RefCell::new(Client::start());
+}
+
+struct Client {
+    request: SyncSender<()>,
+    updates: Receiver<Skins>,
+    last_request: Option<Instant>,
+    skins: Skins,
+    retry_at: HashMap<String, Instant>,
+    previous: HashMap<u32, Previous>,
+}
+
+struct Previous {
+    player: u128,
+    override_location: String,
+    skin: Option<String>,
+    slim: bool,
+    skin_3d: Option<Arc<horizon_client::mobs::Part>>,
+}
+
+impl Client {
+    fn start() -> Option<Self> {
+        let (request, requests) = sync_channel(1);
+        let (publish, updates) = sync_channel(1);
+        std::thread::Builder::new()
+            .name("skin-tailing-loader".into())
+            .spawn(move || {
+                let Ok(game) = std::env::current_dir() else {
+                    return;
+                };
+                let mut loader = Loader::default();
+                let mut last = Skins::default();
+                let mut error = None;
+                while requests.recv().is_ok() {
+                    match loader.load(&game, horizon_client::skins::process_legacy_skin) {
+                        Ok(next) => {
+                            if error.take().is_some() {
+                                log::info!("Skin Tailing: configuration recovered");
+                            }
+                            if next != last {
+                                if next.unavailable() != 0 {
+                                    log::warn!(
+                                        "Skin Tailing: {} assignment(s) have unavailable PNGs",
+                                        next.unavailable()
+                                    );
+                                }
+                                last = next.clone();
+                                if publish.send(next).is_err() {
+                                    break;
+                                }
+                            }
+                        }
+                        Err(message) if error != Some(message) => {
+                            log::warn!("Skin Tailing: {message}");
+                            error = Some(message);
+                        }
+                        Err(_) => {}
+                    }
+                }
+            })
+            .inspect_err(|error| log::warn!("Skin Tailing could not start its loader: {error}"))
+            .ok()?;
+        Some(Self {
+            request,
+            updates,
+            last_request: None,
+            skins: Skins::default(),
+            retry_at: HashMap::new(),
+            previous: HashMap::new(),
+        })
+    }
+
+    fn refresh(&mut self, now: Instant) {
+        if let Ok(skins) = self.updates.try_recv() {
+            self.skins = skins;
+            self.retry_at.clear();
+        }
+        if self
+            .last_request
+            .is_none_or(|last| now.duration_since(last) >= RELOAD_INTERVAL)
+        {
+            self.last_request = Some(now);
+            let _ = self.request.try_send(());
+        }
+    }
+
+    fn texture(&mut self, game: &mut super::Game<'_>, player: u128) -> Option<(String, bool)> {
+        let name = game
+            .remote
+            .as_ref()?
+            .players
+            .get(&player)
+            .map(String::as_str);
+        let skin = self.skins.get(player, name)?;
+        let texture = &skin.texture;
+        let location = texture.location.as_str();
+        if !game.skin_slots.contains(location) || !game.gui.atlas.sprites.contains_key(location) {
+            let now = Instant::now();
+            if self
+                .retry_at
+                .get(location)
+                .is_some_and(|retry| *retry > now)
+            {
+                return None;
+            }
+            self.retry_at.insert(location.to_owned(), now + ATLAS_RETRY);
+            game.store_skin(location.to_owned(), texture.rgba.clone());
+            if !game.skin_slots.contains(location) || !game.gui.atlas.sprites.contains_key(location)
+            {
+                return None;
+            }
+        }
+        game.skin_downloads.borrow_mut().drawn(location);
+        Some((location.to_owned(), skin.model == Model::Alex))
+    }
+
+    fn apply(&mut self, game: &mut super::Game<'_>) {
+        self.refresh(Instant::now());
+        let Some(remote) = game.remote.as_ref() else {
+            self.previous.clear();
+            return;
+        };
+        if self.previous.is_empty() && !self.skins.has_skins() {
+            return;
+        }
+        // Normally the HUD has already resolved stock skins again. If it was hidden,
+        // restore last frame's stock state before changing or removing the override.
+        let mut visible = Vec::new();
+        for (index, mob) in game.mobs.iter_mut().enumerate() {
+            let Some(&player) = remote.level_players.get(&(mob.id as i32)) else {
+                continue;
+            };
+            if let Some(previous) = self.previous.remove(&mob.id)
+                && previous.player == player
+                && mob.skin.as_deref() == Some(&previous.override_location)
+            {
+                mob.skin = previous.skin;
+                mob.slim = previous.slim;
+                mob.skin_3d = previous.skin_3d;
+            }
+            let name = remote.players.get(&player).map(String::as_str);
+            if player != remote.profile && self.skins.get(player, name).is_some() {
+                visible.push((index, player));
+            }
+        }
+        self.previous.clear();
+        for (index, player) in visible {
+            if let Some((skin, slim)) = self.texture(game, player) {
+                let kind = game.mobs[index].kind.clone();
+                let skin_3d = game.skin_3d_model(&kind, &skin, slim);
+                let mob = &mut game.mobs[index];
+                let previous = Previous {
+                    player,
+                    override_location: skin.clone(),
+                    skin: mob.skin.replace(skin),
+                    slim: std::mem::replace(&mut mob.slim, slim),
+                    skin_3d: std::mem::replace(&mut mob.skin_3d, skin_3d),
+                };
+                self.previous.insert(mob.id, previous);
+            }
+        }
+    }
+}
+
+/// Overlay validated assignments immediately before the world geometry is extracted.
+pub(in crate::game) fn apply(game: &mut super::Game<'_>) {
+    CLIENT.with_borrow_mut(|state| {
+        if let Some(client) = state {
+            client.apply(game);
+        }
+    });
+}
