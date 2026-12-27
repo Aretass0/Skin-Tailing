@@ -2,13 +2,13 @@
 
 | Target | Status |
 | --- | --- |
-| Minecraft 26.3, Linux x86-64, `280c0ed1227262fda4972902acc7302334e3574d` | MVP target. The native adapter and build pins are specific to this client. |
+| Minecraft 26.3, Linux x86-64, `280c0ed1227262fda4972902acc7302334e3574d` | MVP target. The native adapter, LAN transport and build pins are specific to this client. |
 | Horizon Offline Launcher 1.4.4 | Its native builder supports the source-only `.hnmod` format for this game revision. |
 | Horizon Free 0.2.42 | This launcher uses a newer `.hmod` SDK loader and rejects the old `.hnmod` format. Build and test the separate `280c0ed` executable below. |
-| Minecraft 26.3, Android ARM64 | Primary target pending identification of the exact APK, adapter work, compilation and device testing. |
+| Minecraft 26.3, Android ARM64 | Primary target pending adapter work, compilation and device testing. |
 | Minecraft 26.4.1, other source revisions and Windows | Deferred. |
 
-References: [Horizon 26.3 native builder](https://github.com/gerdaroot/Horizon-Offline-Launcher/blob/280c0ed/docs/native-mods.md) and [Horizon Free import code](https://github.com/0CYBER/horizon-free/blob/b82497c/launcher/src/import.rs#L96-L107).
+References: [Horizon 26.3 native builder](https://github.com/gerdaroot/Horizon-Offline-Launcher/blob/280c0ed/docs/native-mods.md), [Horizon Free import code](https://github.com/0CYBER/horizon-free/blob/b82497c/launcher/src/import.rs#L96-L107).
 
 ## Isolated Linux client
 
@@ -36,14 +36,32 @@ For a visual LAN check, open a fresh world in a separate matching 26.3 client, t
 
 ## Linux verification
 
-The staged Linux client passed `cargo check` and `cargo build` against `280c0ed` with the optional desktop features disabled. All four Rust integration tests passed, and the matching Horizon package checker accepted the `.hnmod`. The offscreen LAN smoke test used the modded host and an unmodified guest at the pinned revision. It observed a remote Alex-model PNG, a replacement from a legacy 64×32 PNG, and removal with the HUD hidden. It compares visible skin colors on the rendered avatar. Geometry measurements, Android device tests and performance benchmarks remain separate checks.
+The staged Linux client passed `cargo check` and `cargo build` against `280c0ed` with the optional desktop features disabled, plus `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check` for the project crate. The Rust integration tests cover local assignment/caching/security (5 tests) and the LAN protocol state machine (3 tests); the matching Horizon package checker accepted the `.hnmod`.
 
-To repeat the LAN test on Linux with a running display server and Pillow 12 or later:
+The offscreen LAN smoke test has two modes:
+
+- Default: modded host and unmodified guest at the pinned revision. It observed a remote Alex-model PNG, a replacement from a legacy 64×32 PNG, and removal with the HUD hidden.
+- `--sync`: two patched clients. It observed the host receiving the guest's `[own]` skin, the guest receiving the host's launcher-provided skin, a local manual override winning over the network skin, the network skin returning after the override is removed, and the remote skin clearing back to stock when the sender opts out. The `[sync] relay = true` host relayed both ways.
+
+Both modes passed with the build from this revision. The checks compare visible skin colors on the rendered avatar (two color populations in a screenshot crop); geometry measurements, Android device tests and performance benchmarks remain separate checks.
+
+To repeat the tests on Linux with a running display server and Pillow 12 or later:
 
 ```sh
 python3 tests/lan_smoke.py \
   --ctl PATH_TO_26_3_HORIZON_CTL \
   --resources PATH_TO_PREPARED_26_3_RESOURCES
+python3 tests/lan_smoke.py \
+  --ctl PATH_TO_26_3_HORIZON_CTL \
+  --resources PATH_TO_PREPARED_26_3_RESOURCES --sync
 ```
 
 The control tool and unmodified client must come from `280c0ed`. Pass `--unmodded-client` if they are in different directories. The script creates a fresh LAN world and synthetic PNGs in `.work/`, connects the guest over loopback and exits both clients afterward.
+
+## LAN synchronization requirements
+
+- Every client that should display others' skins needs `[sync] receive = true`; every client that should be seen needs `send = true`. The host also needs `relay = true`.
+- The host must be a Horizon 26.3 client with Skin Tailing (integrated server) — a vanilla server or a server without the mod stays in local-only mode, and the mod never blocks joining.
+- The transport is Horizon's mod-message channel (`horizon:mod_net`); the game protocol remains 777. Only 64×64 RGBA pixels (16 384 bytes) plus a model bit and owner UUID travel; the message fits the 30 000-byte transport limit.
+- Consent model: nothing is advertised when both `send` and `receive` are false. The host keeps no history after the player leaves, and an explicit `send = false` clears the shared skin.
+- Status: verified Linux ↔ Linux between two patched `280c0ed` clients. Other platforms are unverified.

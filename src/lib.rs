@@ -27,17 +27,31 @@ struct Assignment {
     model: Model,
 }
 
+/// Per-instance consent for LAN skin exchange. Each role defaults to disabled.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct SyncOptions {
+    /// Share the current skin with a host running Skin Tailing.
+    pub send: bool,
+    /// Display skins the host relays.
+    pub receive: bool,
+    /// Relay skins when this instance hosts an integrated world.
+    pub relay: bool,
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Config {
     uuid: HashMap<String, Assignment>,
     name: HashMap<String, Assignment>,
+    sync: SyncOptions,
+    own: Option<Assignment>,
 }
 
 fn parse_config(bytes: &[u8]) -> Result<Config, &'static str> {
     let text = std::str::from_utf8(bytes).map_err(|_| "configuration must be UTF-8")?;
     let config: Config = toml::from_str(text).map_err(|_| "invalid assignment TOML")?;
-    if config.uuid.len() + config.name.len() > MAX_ASSIGNMENTS {
+    if config.uuid.len() + config.name.len() + usize::from(config.own.is_some()) > MAX_ASSIGNMENTS {
         return Err("at most 64 assignments are allowed");
     }
     let mut uuids = HashSet::new();
@@ -56,6 +70,7 @@ fn parse_config(bytes: &[u8]) -> Result<Config, &'static str> {
         .uuid
         .values()
         .chain(config.name.values())
+        .chain(config.own.iter())
         .any(|a| !png_name(&a.file))
     {
         return Err("skin names must be plain .png filenames");
@@ -173,6 +188,10 @@ pub struct Skins {
     by_uuid: HashMap<u128, Option<Skin>>,
     by_name: HashMap<String, Skin>,
     unavailable: usize,
+    /// Local opt-in settings for sending, receiving and relaying.
+    pub sync: SyncOptions,
+    /// Explicit outbound assignment, including a missing image when configured.
+    pub own: Option<Option<Skin>>,
 }
 
 impl Skins {
@@ -297,7 +316,16 @@ mod disk {
                 parse_config(&read(config, stamp, MAX_CONFIG_BYTES)?).map_err(LoadError::Config)?;
             let skins = directory(&root, "skins").ok();
             let mut used = HashSet::new();
-            let mut result = Skins::default();
+            let mut result = Skins {
+                sync: config.sync,
+                ..Skins::default()
+            };
+            if let Some(assignment) = config.own {
+                used.insert(assignment.file.clone());
+                let skin = self.load_skin(skins.as_ref(), assignment, normalize);
+                result.unavailable += usize::from(skin.is_none());
+                result.own = Some(skin);
+            }
             for (id, assignment) in config.uuid {
                 used.insert(assignment.file.clone());
                 let skin = self.load_skin(skins.as_ref(), assignment, normalize);

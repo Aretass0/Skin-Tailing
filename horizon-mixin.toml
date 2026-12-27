@@ -1,6 +1,6 @@
 [mod]
 id = "skin_tailing"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 
 [compatibility]
 horizon_revision = "280c0ed1227262fda4972902acc7302334e3574d"
@@ -17,9 +17,83 @@ file = "crates/horizon-client/src/game/remote.rs"
 name = "skin_tailing_renderer"
 source = "src/horizon_280c0ed/adapter.rs"
 
+[[module]]
+id = "lan"
+file = "crates/horizon-client/src/game.rs"
+name = "skin_tailing_lan"
+source = "src/lan.rs"
+
+[[module]]
+id = "transport"
+file = "crates/horizon-client/src/game.rs"
+name = "skin_tailing_transport"
+source = "src/transport.rs"
+
 [[injection]]
 id = "apply"
 target = "horizon_client::game::Game<'_>::entity_geometry"
 kind = "HEAD"
 helper = "src/horizon_280c0ed/apply.rs"
 bindings = [{ name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" }]
+
+[[injection]]
+id = "client_tick"
+target = "horizon_client::game::native_hooks::Game<'_>::native_client_tick_post"
+kind = "HEAD"
+helper = "src/horizon_280c0ed/client_tick.rs"
+bindings = [
+    { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+]
+
+[[injection]]
+id = "server_tick"
+target = "horizon_client::game::native_hooks::Game<'_>::native_server_tick"
+kind = "HEAD"
+helper = "src/horizon_280c0ed/server_tick.rs"
+bindings = [
+    { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+    { name = "phase", ty = "horizon_client::mod_api::ServerTickPhase", value = "phase" },
+]
+
+[[injection]]
+id = "receive"
+target = "horizon_client::game::native_hooks::Game<'_>::native_net_from_server"
+kind = "HEAD"
+helper = "src/horizon_280c0ed/receive.rs"
+bindings = [
+    { name = "channel", ty = "&str", value = "channel" },
+    { name = "data", ty = "&[u8]", value = "data" },
+]
+
+[[injection]]
+id = "relay"
+target = "horizon_client::game::native_hooks::Game<'_>::native_net_from_client"
+kind = "HEAD"
+helper = "src/horizon_280c0ed/relay.rs"
+bindings = [
+    { name = "game", ty = "&crate::game::Game<'_>", value = "&*self" },
+    { name = "player", ty = "u128", value = "player" },
+    { name = "channel", ty = "&str", value = "channel" },
+    { name = "data", ty = "&[u8]", value = "data" },
+]
+
+[[injection]]
+id = "leave"
+target = "horizon_client::game::native_hooks::Game<'_>::native_player_logged_out"
+kind = "HEAD"
+helper = "src/horizon_280c0ed/leave.rs"
+bindings = [
+    { name = "player", ty = "u128", value = "player" },
+]
+
+[[injection]]
+id = "disconnect"
+target = "horizon_client::game::native_hooks::Game<'_>::native_client_disconnecting"
+kind = "HEAD"
+helper = "src/horizon_280c0ed/disconnect.rs"
+
+[[injection]]
+id = "stop"
+target = "horizon_client::game::native_hooks::Game<'_>::native_server_stopping"
+kind = "HEAD"
+helper = "src/horizon_280c0ed/stop.rs"

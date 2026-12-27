@@ -1,6 +1,6 @@
 # Skin Tailing
 
-Skin Tailing lets you assign a local PNG skin to another player in Horizon Minecraft. Assignments affect what your client draws in the world. The MVP targets the Linux x86-64 Horizon 26.3 client at `280c0ed`. See [compatibility and verification](docs/compatibility.md) for launcher requirements and test status.
+Skin Tailing lets you assign a local PNG skin to another player in Horizon Minecraft and, optionally, exchange skins with other players in a LAN world through the integrated server. Assignments affect what your client draws in the world. Version `0.1.0-alpha.2` targets the Linux x86-64 Horizon 26.3 client at `280c0ed`. See [compatibility and verification](docs/compatibility.md) for launcher requirements and test status.
 
 ## Install and configure
 
@@ -12,6 +12,24 @@ Skin Tailing lets you assign a local PNG skin to another player in Horizon Minec
 The game checks for changes approximately once a second while resolving player skins. To replace an image, replace the PNG or edit the assigned filename. To remove an override, delete its entry. Horizon's normal skin appears when an assigned image is missing or invalid. A malformed TOML edit keeps the last valid assignments. The skin changes the remote player's model in the world. The tab list and inventory previews use Horizon's normal rendering.
 
 PNG skins may be 64×64 or the older 64×32 layout. Skin Tailing uses Horizon's normal skin processing for the base and the transparent outer layer. The limits are 256 KiB per PNG, 32 KiB for the TOML file, and 64 assignments per instance. Use filenames such as `guest.png` or `guest-alex.png`.
+
+## LAN synchronization
+
+Automatic exchange is opt-in and runs over the existing game connection, without an external skin service. Each side enables its own roles in `skins.toml`:
+
+```toml
+[sync]
+send = true      # share this instance's current skin
+receive = true   # display skins the host relays
+relay = true     # relay skins while this instance hosts the world
+```
+
+- The hosting instance needs `relay = true`.
+- Every participant that wants to see others needs `receive = true`; every participant that wants to be seen needs `send = true`.
+- The outbound skin is, in order: `[own]` (explicit PNG and model), the skin selected in Horizon's built-in skin manager where the build exposes one, or the launcher-provided offline skin.
+- The host binds every relayed skin to the sender's connection identity, validates its size and model, rate-limits updates to one per second per player, and keeps only a bounded (32 peer) current-skin table. Only pixels and the arm model travel, never files, names, tokens or account data.
+- Manual `[name.*]`/`[uuid.*]` assignments still take precedence locally, so the manual mode remains the fallback. Turning `send` off immediately clears the skin shown to others; leaving the world clears it too.
+- The protocol is versioned (`skin_tailing:sync`, version 1); incompatible or malformed messages are ignored.
 
 ## Building
 
@@ -31,4 +49,4 @@ The build script exports the pinned revision without editing the source checkout
 
 ## Privacy and license
 
-The MVP reads assignments and textures from the game instance and displays them locally. It has no network code, telemetry or account integration. The project contains no game assets. Skin Tailing source is available under the [MIT License](LICENSE). The separately obtained Horizon source and its dependencies retain their own licenses. See [architecture](docs/architecture.md) for the renderer and future LAN integration.
+Skin Tailing reads assignments and textures from the game instance and displays them locally. LAN synchronization sends only decoded skin pixels and the arm model to the participating clients; it has no external server, telemetry or account integration. The project contains no game assets. Skin Tailing source is available under the [MIT License](LICENSE). The separately obtained Horizon source, their dependencies retain their own licenses. See [architecture](docs/architecture.md) for the renderer, sync and transport design.

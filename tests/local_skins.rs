@@ -177,3 +177,32 @@ fn refuses_symlinked_assets_and_config_paths() {
     std::os::unix::fs::symlink(moved, config).unwrap();
     assert!(loader.load(&game.0, fixture_normalizer).is_err());
 }
+
+#[test]
+fn sync_options_and_the_own_offer_are_parsed_and_validated() {
+    let game = GameDir::new();
+    let mut loader = Loader::default();
+    fs::write(game.path("outgoing.png"), png(64, 64, [1, 2, 3, 255])).unwrap();
+    game.config(
+        "[sync]\nsend = true\nreceive = true\nrelay = false\n\
+         [own]\nfile = 'outgoing.png'\nmodel = 'alex'\n",
+    );
+    let skins = loader.load(&game.0, fixture_normalizer).unwrap();
+    assert!(skins.sync.send);
+    assert!(skins.sync.receive);
+    assert!(!skins.sync.relay);
+    let own = skins.own.as_ref().unwrap().as_ref().unwrap();
+    assert_eq!(own.model, Model::Alex);
+    assert_eq!(&own.texture.rgba[..4], &[1, 2, 3, 255]);
+    game.config("");
+    let idle = loader.load(&game.0, fixture_normalizer).unwrap();
+    assert_eq!(idle.sync, Default::default());
+    assert!(idle.own.is_none());
+    game.config("[sync]\nsend = true\n[own]\nfile = 'missing.png'\n");
+    let missing = loader.load(&game.0, fixture_normalizer).unwrap();
+    assert!(missing.sync.send);
+    assert!(missing.own.as_ref().unwrap().is_none());
+    assert_eq!(missing.unavailable(), 1);
+    game.config("[sync]\nsend = true\nbogus = true\n");
+    assert!(loader.load(&game.0, fixture_normalizer).is_err());
+}

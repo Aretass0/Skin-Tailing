@@ -1,6 +1,22 @@
 // The client-side bridge for Horizon 280c0ed's player skin resolver and atlas.
 
 use crate::game::skin_tailing_core::{Loader, Model, Skins};
+use crate::game::skin_tailing_lan::Frame;
+use crate::game::skin_tailing_transport as sync;
+
+type Update = (Skins, Option<Arc<Frame>>);
+
+fn outbound(skins: &Skins) -> Option<Arc<Frame>> {
+    if !skins.sync.send {
+        return None;
+    }
+    if let Some(assigned) = &skins.own {
+        let skin = assigned.as_ref()?;
+        return Frame::new(skin.model == Model::Alex, &skin.texture.rgba).map(Arc::new);
+    }
+    let (rgba, slim) = horizon_client::skins::offline_skin()?;
+    Frame::new(*slim, rgba).map(Arc::new)
+}
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -16,7 +32,7 @@ thread_local! {
 
 struct Client {
     request: SyncSender<()>,
-    updates: Receiver<Skins>,
+    updates: Receiver<Update>,
     last_request: Option<Instant>,
     skins: Skins,
     retry_at: HashMap<String, Instant>,
@@ -58,7 +74,8 @@ impl Client {
                                     );
                                 }
                                 last = next.clone();
-                                if publish.send(next).is_err() {
+                                let offer = outbound(&next);
+                                if publish.send((next, offer)).is_err() {
                                     break;
                                 }
                             }
@@ -84,7 +101,8 @@ impl Client {
     }
 
     fn refresh(&mut self, now: Instant) {
-        if let Ok(skins) = self.updates.try_recv() {
+        if let Ok((skins, offer)) = self.updates.try_recv() {
+            sync::configure(skins.sync, offer);
             self.skins = skins;
             self.retry_at.clear();
         }
@@ -104,7 +122,13 @@ impl Client {
             .players
             .get(&player)
             .map(String::as_str);
-        let skin = self.skins.get(player, name)?;
+        let received;
+        let skin = if let Some(local) = self.skins.get(player, name) {
+            local
+        } else {
+            received = sync::received(player)?;
+            &received
+        };
         let texture = &skin.texture;
         let location = texture.location.as_str();
         if !game.skin_slots.contains(location) || !game.gui.atlas.sprites.contains_key(location) {
@@ -133,7 +157,7 @@ impl Client {
             self.previous.clear();
             return;
         };
-        if self.previous.is_empty() && !self.skins.has_skins() {
+        if self.previous.is_empty() && !self.skins.has_skins() && !sync::has_received() {
             return;
         }
         // Normally the HUD has already resolved stock skins again. If it was hidden,
@@ -152,7 +176,9 @@ impl Client {
                 mob.skin_3d = previous.skin_3d;
             }
             let name = remote.players.get(&player).map(String::as_str);
-            if player != remote.profile && self.skins.get(player, name).is_some() {
+            if player != remote.profile
+                && (self.skins.get(player, name).is_some() || sync::received(player).is_some())
+            {
                 visible.push((index, player));
             }
         }

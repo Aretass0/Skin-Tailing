@@ -18,8 +18,17 @@ NATIVE = json.loads((ROOT / 'horizon-native.json').read_text())
 SOURCES = (
     'horizon-mixin.toml',
     'src/lib.rs',
+    'src/lan.rs',
+    'src/transport.rs',
     'src/horizon_280c0ed/adapter.rs',
     'src/horizon_280c0ed/apply.rs',
+    'src/horizon_280c0ed/client_tick.rs',
+    'src/horizon_280c0ed/server_tick.rs',
+    'src/horizon_280c0ed/receive.rs',
+    'src/horizon_280c0ed/relay.rs',
+    'src/horizon_280c0ed/leave.rs',
+    'src/horizon_280c0ed/disconnect.rs',
+    'src/horizon_280c0ed/stop.rs',
     'LICENSE',
 )
 

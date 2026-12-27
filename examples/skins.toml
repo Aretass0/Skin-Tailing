@@ -8,3 +8,18 @@ model = "alex"
 [uuid."00112233-4455-6677-8899-aabbccddeeff"]
 file = "friend.png"
 model = "steve"
+
+# Optional LAN skin exchange. All three roles default to false.
+# `send` shares your skin with a host running Skin Tailing, `receive` displays
+# skins relayed by that host, and `relay` makes this instance relay skins while
+# it hosts an integrated world. Manual assignments above stay as a local fallback.
+[sync]
+send = false
+receive = false
+relay = false
+
+# Optional explicit outbound skin for `send`. Without it the instance offers the
+# skin selected in Horizon's own skin manager, if one is available.
+# [own]
+# file = "outgoing.png"
+# model = "alex"
