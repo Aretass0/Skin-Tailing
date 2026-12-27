@@ -14,6 +14,12 @@ fn outbound(skins: &Skins) -> Option<Arc<Frame>> {
         let skin = assigned.as_ref()?;
         return Frame::new(skin.model == Model::Alex, &skin.texture.rgba).map(Arc::new);
     }
+    #[cfg(target_os = "android")]
+    if let Some(appearance) = horizon_client::skins::appearance::current()
+        && let Some((rgba, slim)) = &appearance.skin
+    {
+        return Frame::new(*slim, rgba).map(Arc::new);
+    }
     let (rgba, slim) = horizon_client::skins::offline_skin()?;
     Frame::new(*slim, rgba).map(Arc::new)
 }
@@ -44,6 +50,9 @@ struct Previous {
     override_location: String,
     skin: Option<String>,
     slim: bool,
+    // 26.3 on Linux caches the 3D skin layer per mob; the Android renderer
+    // rebuilds it from `skin` and `slim` at geometry time, so it has no field.
+    #[cfg(not(target_os = "android"))]
     skin_3d: Option<Arc<horizon_client::mobs::Part>>,
 }
 
@@ -173,7 +182,10 @@ impl Client {
             {
                 mob.skin = previous.skin;
                 mob.slim = previous.slim;
-                mob.skin_3d = previous.skin_3d;
+                #[cfg(not(target_os = "android"))]
+                {
+                    mob.skin_3d = previous.skin_3d;
+                }
             }
             let name = remote.players.get(&player).map(String::as_str);
             if player != remote.profile
@@ -185,7 +197,9 @@ impl Client {
         self.previous.clear();
         for (index, player) in visible {
             if let Some((skin, slim)) = self.texture(game, player) {
+                #[cfg(not(target_os = "android"))]
                 let kind = game.mobs[index].kind.clone();
+                #[cfg(not(target_os = "android"))]
                 let skin_3d = game.skin_3d_model(&kind, &skin, slim);
                 let mob = &mut game.mobs[index];
                 let previous = Previous {
@@ -193,6 +207,7 @@ impl Client {
                     override_location: skin.clone(),
                     skin: mob.skin.replace(skin),
                     slim: std::mem::replace(&mut mob.slim, slim),
+                    #[cfg(not(target_os = "android"))]
                     skin_3d: std::mem::replace(&mut mob.skin_3d, skin_3d),
                 };
                 self.previous.insert(mob.id, previous);
@@ -208,4 +223,12 @@ pub(in crate::game) fn apply(game: &mut super::Game<'_>) {
             client.apply(game);
         }
     });
+}
+
+// Android keeps the native process alive when the launcher opens another profile.
+#[cfg(target_os = "android")]
+pub(in crate::game) fn reset_for_launch() {
+    sync::disconnect();
+    sync::configure(Default::default(), None);
+    CLIENT.with_borrow_mut(|state| *state = Client::start());
 }
